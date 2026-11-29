@@ -2,6 +2,8 @@ name: Publish Test Build to npm
 
 on:
   push:
+    branches:
+      - "feature/zero-cold-water-one-shot"
     tags:
       - "test-v*"
 
