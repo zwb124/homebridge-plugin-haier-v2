@@ -66,11 +66,9 @@ export class WaterHeaterAccessory extends BaseAccessory {
         );
     }
 
-    this.logZeroColdWaterDiagnostics();
   }
 
   onDevDigitalModelUpdate() {
-    this.logZeroColdWaterDiagnostics();
     const thermostatService = this.services.thermostat;
 
     if (!thermostatService) {
@@ -137,25 +135,87 @@ export class WaterHeaterAccessory extends BaseAccessory {
   }
 
   /**
-   * 输出热水器设备数据点，便于确认零冷水单次循环的真实运行/完成状态字段。
-   * 仅使用 debug 级别，避免普通日志被大量设备数据刷屏。
+   * HomeKit 开关只代表“单次循环任务”，不代表 AI 循环模式是否开启。
+   * 海尔的 1 为单次循环，4 为云智慧循环（AI）。
    */
-  private logZeroColdWaterDiagnostics() {
-    const attributes = this.accessory.context.devDigitalModel?.attributes ?? [];
-    const points = attributes.map(({ name, value }) => ({ name, value }));
-    this.platform.log.debug(
-      '[零冷水诊断] ',
-      this.accessory.displayName,
-      JSON.stringify(points),
-    );
+  private get oneShotState() {
+    return this.accessory.context.zeroColdWaterOneShot;
+  }
+
+  private oneShotTimer?: ReturnType<typeof setTimeout>;
+
+  private get oneShotDurationMs() {
+    const configured = this.platform.config.customConfig?.hotWater?.zeroColdWaterDurationMinutes;
+    const minutes = Number.isFinite(configured) ? Number(configured) : 15;
+    return Math.min(Math.max(minutes, 1), 120) * 60_000;
   }
 
   getZeroColdWaterStatus() {
-    return !!this.getPropertyValue<number>('zeroColdWaterStatus');
+    return !!this.oneShotState;
   }
 
-  setZeroColdWaterStatus(value: CharacteristicValue) {
-    const enableMode = this.platform.config.customConfig?.hotWater?.zeroColdWaterMode ?? '4';
-    return this.sendCommands({ zeroColdWaterStatus: value ? enableMode : '0' });
+  async setZeroColdWaterStatus(value: CharacteristicValue) {
+    if (value) {
+      if (this.oneShotState) return;
+      this.accessory.context.zeroColdWaterOneShot = {
+        startedAt: Date.now(),
+        durationMs: this.oneShotDurationMs,
+      };
+      try {
+        await this.sendCommands({ zeroColdWaterStatus: '1' });
+        this.scheduleOneShotCompletion();
+      } catch (error) {
+        delete this.accessory.context.zeroColdWaterOneShot;
+        this.services.switch?.getCharacteristic(this.Characteristic.On).updateValue(false);
+        throw error;
+      }
+      return;
+    }
+
+    if (this.oneShotTimer) {
+      clearTimeout(this.oneShotTimer);
+      this.oneShotTimer = undefined;
+    }
+    if (this.oneShotState) {
+      delete this.accessory.context.zeroColdWaterOneShot;
+      await this.sendCommands({ zeroColdWaterStatus: '4' });
+    }
+  }
+
+  private scheduleOneShotCompletion() {
+    if (this.oneShotTimer) clearTimeout(this.oneShotTimer);
+    const state = this.oneShotState;
+    if (!state) return;
+    const remaining = state.startedAt + state.durationMs - Date.now();
+    if (remaining <= 0) {
+      void this.completeOneShot();
+      return;
+    }
+    this.oneShotTimer = setTimeout(() => {
+      void this.completeOneShot();
+    }, remaining);
+  }
+
+  private async completeOneShot() {
+    if (this.oneShotTimer) {
+      clearTimeout(this.oneShotTimer);
+      this.oneShotTimer = undefined;
+    }
+    if (!this.oneShotState) return;
+    delete this.accessory.context.zeroColdWaterOneShot;
+    this.services.switch?.getCharacteristic(this.Characteristic.On).updateValue(false);
+    try {
+      // 单次循环结束后恢复云智慧（AI）循环模式。
+      await this.sendCommands({ zeroColdWaterStatus: '4' });
+      this.platform.log.info('热水器单次零冷水循环计时结束，已恢复云智慧（AI）循环模式：', this.accessory.displayName);
+    } catch (error) {
+      // 避免因网络瞬断而丢失恢复动作；保留待恢复标记供重启后重试。
+      this.accessory.context.zeroColdWaterOneShot = {
+        startedAt: Date.now(),
+        durationMs: 0,
+      };
+      this.platform.log.error('恢复热水器云智慧（AI）零冷水模式失败：', this.accessory.displayName, error);
+    }
   }
 }
+
