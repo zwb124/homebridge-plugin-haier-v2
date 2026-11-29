@@ -6,6 +6,11 @@ export type HaierPlatformAccessory = PlatformAccessory<HaierPlatformAccessoryCon
 export interface HaierPlatformAccessoryContext {
   deviceInfo: DeviceInfo;
   devDigitalModel?: DevDigitalModel;
+  zeroColdWaterOneShot?: {
+    startedAt: number;
+    durationMs: number;
+    phase: 'running' | 'restoring';
+  };
 }
 
 export interface HaierPlatformConfig extends PlatformConfig {
@@ -16,6 +21,7 @@ export interface HaierPlatformConfig extends PlatformConfig {
   customConfig?: {
     hotWater?: {
       zeroColdWaterMode?: '1' | '2' | '3' | '4' | '10';
+      zeroColdWaterDurationMinutes?: number;
     };
   };
 }
