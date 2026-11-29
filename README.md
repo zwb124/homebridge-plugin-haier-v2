@@ -6,12 +6,7 @@
 
 # 海尔智家 Homebridge 插件（v2）
 
-将海尔智家设备接入 Apple HomeKit。当前版本由 `zwb124` 独立维护和持续开发，后续功能更新、问题修复及 npm 发布均以本仓库为准。
-
-本项目基于上游 Homebridge 海尔插件继续开发。虽然 GitHub 保留 Fork 来源标识，但本项目不会自动同步上游代码，也不会自动合并上游更新。
-
-- GitHub 仓库：[zwb124/homebridge-plugin-haier-v2](https://github.com/zwb124/homebridge-plugin-haier-v2)
-- npm 包：[homebridge-plugin-haier-v2](https://www.npmjs.com/package/homebridge-plugin-haier-v2)
+将海尔智家设备接入 Apple HomeKit。
 
 ## 支持的设备
 
