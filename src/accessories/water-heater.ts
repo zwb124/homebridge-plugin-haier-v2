@@ -153,7 +153,7 @@ export class WaterHeaterAccessory extends BaseAccessory {
   }
 
   getZeroColdWaterStatus() {
-    return !!this.oneShotState;
+    return this.oneShotState?.phase === 'running';
   }
 
   async setZeroColdWaterStatus(value: CharacteristicValue) {
