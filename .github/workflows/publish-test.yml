@@ -1,3 +1,4 @@
+# Triggered by a fresh branch push so GitHub Actions reads the updated NPM_TOKEN.
 name: Publish Test Build to npm
 
 on:
