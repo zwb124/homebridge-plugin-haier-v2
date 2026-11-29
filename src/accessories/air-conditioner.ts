@@ -141,6 +141,8 @@ export class AirConditionerAccessory extends BaseAccessory {
         return CurrentHeatingCoolingState.COOL;
       case HaierAcOperationMode.HEAT:
         return CurrentHeatingCoolingState.HEAT;
+      case HaierAcOperationMode.FAN:
+        return CurrentHeatingCoolingState.INACTIVE;
       default: {
         if (this.currentTemperature ?? 0 > (this.targetTemperature ?? 0)) {
           return CurrentHeatingCoolingState.COOL;
@@ -160,6 +162,8 @@ export class AirConditionerAccessory extends BaseAccessory {
         return TargetHeatingCoolingState.COOL;
       case HaierAcOperationMode.HEAT:
         return TargetHeatingCoolingState.HEAT;
+      case HaierAcOperationMode.FAN:
+        return TargetHeatingCoolingState.AUTO;
       default:
         return TargetHeatingCoolingState.AUTO;
     }
@@ -171,7 +175,8 @@ export class AirConditionerAccessory extends BaseAccessory {
       return this.sendCommands({ onOffStatus: 'false' });
     }
     const modeMap = {
-      [TargetHeatingCoolingState.AUTO]: HaierAcOperationMode.AUTO,
+      // HomeKit's AUTO option is used as the fan-mode control for Haier ACs.
+      [TargetHeatingCoolingState.AUTO]: HaierAcOperationMode.FAN,
       [TargetHeatingCoolingState.COOL]: HaierAcOperationMode.COOL,
       [TargetHeatingCoolingState.HEAT]: HaierAcOperationMode.HEAT,
     };
