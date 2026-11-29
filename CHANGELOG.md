@@ -1,4 +1,13 @@
-# homebridge-plugin-haier
+# homebridge-plugin-haier-v2
+
+## 2.6.7
+
+### Patch Changes
+
+- 将单次零冷水默认循环时长调整为 5 分钟
+- 循环计时结束后自动关闭 HomeKit 开关并恢复云智慧（AI）循环模式
+- 增加启动、计时结束及恢复状态日志
+
 
 ## 2.6.5
 
