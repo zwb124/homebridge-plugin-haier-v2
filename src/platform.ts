@@ -102,6 +102,7 @@ export class HaierHomebridgePlatform implements DynamicPlatformPlugin {
     if (existingAccessory) {
       this.log.info('Restoring existing accessory from cache:', existingAccessory.displayName);
       existingAccessory.context = {
+        ...existingAccessory.context,
         deviceInfo: device,
       };
       this.api.updatePlatformAccessories([existingAccessory]);

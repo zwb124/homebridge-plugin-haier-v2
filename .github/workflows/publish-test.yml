@@ -1,0 +1,31 @@
+name: Publish Stable Release to npm
+
+on:
+  push:
+    branches:
+      - "feature/zero-cold-water-one-shot"
+    paths:
+      - ".github/workflows/publish-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          registry-url: https://registry.npmjs.org
+      - name: Verify stable version
+        run: |
+          node -e "const v=require('./package.json').version; if (v.includes('-')) { console.error('Refusing to publish prerelease: '+v); process.exit(1); } console.log('Publishing stable version '+v);"
+      - run: npm install --global npm@11.21.3
+      - run: npm ci
+      - run: npm run build
+      - name: Publish stable package
+        run: npm publish --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

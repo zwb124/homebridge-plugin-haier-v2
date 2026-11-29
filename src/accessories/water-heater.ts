@@ -65,6 +65,9 @@ export class WaterHeaterAccessory extends BaseAccessory {
             : this.Characteristic.InUse.NOT_IN_USE,
         );
     }
+
+    // 如果 Homebridge 在单次循环期间重启，按持久化的开始时间恢复计时。
+    if (this.oneShotState) this.scheduleOneShotCompletion();
   }
 
   onDevDigitalModelUpdate() {
@@ -133,12 +136,97 @@ export class WaterHeaterAccessory extends BaseAccessory {
     return this.sendCommands({ targetTemp });
   }
 
-  getZeroColdWaterStatus() {
-    return !!this.getPropertyValue<number>('zeroColdWaterStatus');
+  /**
+   * HomeKit 开关只代表“单次循环任务”，不代表 AI 循环模式是否开启。
+   * 海尔的 1 为单次循环，4 为云智慧循环（AI）。
+   */
+  private get oneShotState() {
+    return this.accessory.context.zeroColdWaterOneShot;
   }
 
-  setZeroColdWaterStatus(value: CharacteristicValue) {
-    const enableMode = this.platform.config.customConfig?.hotWater?.zeroColdWaterMode ?? '4';
-    return this.sendCommands({ zeroColdWaterStatus: value ? enableMode : '0' });
+  private oneShotTimer?: ReturnType<typeof setTimeout>;
+
+  private get oneShotDurationMs() {
+    const configured = this.platform.config.customConfig?.hotWater?.zeroColdWaterDurationMinutes;
+    const minutes = Number.isFinite(configured) ? Number(configured) : 5;
+    return Math.min(Math.max(minutes, 1), 120) * 60_000;
+  }
+
+  getZeroColdWaterStatus() {
+    return this.oneShotState?.phase === 'running';
+  }
+
+  async setZeroColdWaterStatus(value: CharacteristicValue) {
+    if (value) {
+      if (this.oneShotState) return;
+      this.accessory.context.zeroColdWaterOneShot = {
+        startedAt: Date.now(),
+        durationMs: this.oneShotDurationMs,
+        phase: 'running',
+      };
+      this.platform.api.updatePlatformAccessories([this.accessory]);
+      try {
+        await this.sendCommands({ zeroColdWaterStatus: '1' });
+        this.platform.log.info(
+          `已启动单次零冷水循环，计划 ${Math.round(this.oneShotDurationMs / 60_000)} 分钟后恢复云智慧（AI）模式：`,
+          this.accessory.displayName,
+        );
+        this.scheduleOneShotCompletion();
+      } catch (error) {
+        delete this.accessory.context.zeroColdWaterOneShot;
+        this.platform.api.updatePlatformAccessories([this.accessory]);
+        this.services.switch?.getCharacteristic(this.Characteristic.On).updateValue(false);
+        throw error;
+      }
+      return;
+    }
+
+    if (this.oneShotTimer) {
+      clearTimeout(this.oneShotTimer);
+      this.oneShotTimer = undefined;
+    }
+    if (this.oneShotState) {
+      await this.completeOneShot();
+    }
+  }
+
+  private scheduleOneShotCompletion() {
+    if (this.oneShotTimer) clearTimeout(this.oneShotTimer);
+    const state = this.oneShotState;
+    if (!state) return;
+    const remaining = state.phase === 'restoring' ? 0 : state.startedAt + state.durationMs - Date.now();
+    if (remaining <= 0) {
+      void this.completeOneShot();
+      return;
+    }
+    this.oneShotTimer = setTimeout(() => {
+      void this.completeOneShot();
+    }, remaining);
+  }
+
+  private async completeOneShot() {
+    if (this.oneShotTimer) {
+      clearTimeout(this.oneShotTimer);
+      this.oneShotTimer = undefined;
+    }
+    const state = this.oneShotState;
+    if (!state) return;
+    state.phase = 'restoring';
+    this.platform.log.info('单次零冷水循环计时结束，开始恢复云智慧（AI）模式：', this.accessory.displayName);
+    this.platform.api.updatePlatformAccessories([this.accessory]);
+    this.services.switch?.getCharacteristic(this.Characteristic.On).updateValue(false);
+    try {
+      // 单次循环结束后恢复云智慧（AI）循环模式。
+      await this.sendCommands({ zeroColdWaterStatus: '4' });
+      delete this.accessory.context.zeroColdWaterOneShot;
+      this.platform.api.updatePlatformAccessories([this.accessory]);
+      this.platform.log.info('热水器单次零冷水循环计时结束，已恢复云智慧（AI）循环模式：', this.accessory.displayName);
+    } catch (error) {
+      // 避免因网络瞬断而丢失恢复动作；保留恢复阶段，后续事件/重启时重试。
+      this.platform.api.updatePlatformAccessories([this.accessory]);
+      this.oneShotTimer = setTimeout(() => void this.completeOneShot(), 60_000);
+      this.platform.log.error('恢复热水器云智慧（AI）零冷水模式失败，60 秒后重试：', this.accessory.displayName, error);
+    }
   }
 }
+
