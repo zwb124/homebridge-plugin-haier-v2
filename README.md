@@ -18,7 +18,7 @@
 
 ## 热水器零冷水开关
 
-HomeKit 中的“零冷水”开关会触发一次单次循环（模式 `1`）。默认 15 分钟后自动恢复云智慧循环（模式 `4`），开关自动关闭。可通过 `customConfig.hotWater.zeroColdWaterDurationMinutes` 设置计时，范围为 1-120 分钟。由于当前海尔设备数据未提供可确认的单次循环完成事件，该计时是完成判断的兜底方案，请根据实际管路循环时间调整。
+HomeKit 中的“零冷水”开关代表一次性循环任务：打开时触发单次循环（模式 `1`），默认计时 5 分钟后自动关闭开关，并恢复云智慧（AI）循环模式（模式 `4`）。可通过 `customConfig.hotWater.zeroColdWaterDurationMinutes` 自定义计时时长，范围为 1-120 分钟。当前设备数据尚未提供可确认的单次循环完成事件，因此插件以计时作为结束依据；建议根据实际管路循环时间调整。Homebridge 重启后会根据已保存的任务状态继续计时或重试恢复。
 
 ## 自定义配置
 
@@ -32,8 +32,7 @@ HomeKit 中的“零冷水”开关会触发一次单次循环（模式 `1`）�
   "disabledDevices": [], // 禁用的设备 ID
   "customConfig": {
     "hotWater": {
-      "zeroColdWaterMode": "4", // 单次循环结束后恢复的模式（当前实现固定恢复云智慧循环）
-      "zeroColdWaterDurationMinutes": 15 // 单次循环计时，默认 15 分钟，可设置 1-120 分钟
+      "zeroColdWaterDurationMinutes": 5 // 单次循环计时，默认 5 分钟，可设置 1-120 分钟
     }
   }
 }
