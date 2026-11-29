@@ -164,11 +164,13 @@ export class WaterHeaterAccessory extends BaseAccessory {
         durationMs: this.oneShotDurationMs,
         phase: 'running',
       };
+      this.platform.api.updatePlatformAccessories([this.accessory]);
       try {
         await this.sendCommands({ zeroColdWaterStatus: '1' });
         this.scheduleOneShotCompletion();
       } catch (error) {
         delete this.accessory.context.zeroColdWaterOneShot;
+        this.platform.api.updatePlatformAccessories([this.accessory]);
         this.services.switch?.getCharacteristic(this.Characteristic.On).updateValue(false);
         throw error;
       }
@@ -206,14 +208,19 @@ export class WaterHeaterAccessory extends BaseAccessory {
     const state = this.oneShotState;
     if (!state) return;
     state.phase = 'restoring';
+    this.platform.api.updatePlatformAccessories([this.accessory]);
     this.services.switch?.getCharacteristic(this.Characteristic.On).updateValue(false);
     try {
       // 单次循环结束后恢复云智慧（AI）循环模式。
       await this.sendCommands({ zeroColdWaterStatus: '4' });
+      delete this.accessory.context.zeroColdWaterOneShot;
+      this.platform.api.updatePlatformAccessories([this.accessory]);
       this.platform.log.info('热水器单次零冷水循环计时结束，已恢复云智慧（AI）循环模式：', this.accessory.displayName);
     } catch (error) {
       // 避免因网络瞬断而丢失恢复动作；保留恢复阶段，后续事件/重启时重试。
-      this.platform.log.error('恢复热水器云智慧（AI）零冷水模式失败：', this.accessory.displayName, error);
+      this.platform.api.updatePlatformAccessories([this.accessory]);
+      this.oneShotTimer = setTimeout(() => void this.completeOneShot(), 60_000);
+      this.platform.log.error('恢复热水器云智慧（AI）零冷水模式失败，60 秒后重试：', this.accessory.displayName, error);
     }
   }
 }
