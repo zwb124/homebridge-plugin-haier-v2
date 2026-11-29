@@ -1,5 +1,5 @@
 {
-  "name": "homebridge-plugin-haier",
+  "name": "homebridge-plugin-haier-v2",
   "displayName": "Haier",
   "version": "2.6.5",
   "description": "海尔智家 Homebridge 插件",
@@ -32,12 +32,12 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/baranwang/homebridge-plugin-haier.git"
+    "url": "https://github.com/zwb124/homebridge-plugin-haier-v2.git"
   },
   "bugs": {
-    "url": "https://github.com/baranwang/homebridge-plugin-haier/issues"
+    "url": "https://github.com/zwb124/homebridge-plugin-haier-v2/issues"
   },
-  "homepage": "https://github.com/baranwang/homebridge-plugin-haier",
+  "homepage": "https://github.com/zwb124/homebridge-plugin-haier-v2",
   "engines": {
     "node": "^18.20.4 || ^20.18.0 || ^22.10.0",
     "homebridge": "^1.8.0 || ^2.0.0-beta.0"
