@@ -65,9 +65,12 @@ export class WaterHeaterAccessory extends BaseAccessory {
             : this.Characteristic.InUse.NOT_IN_USE,
         );
     }
+
+    this.logZeroColdWaterDiagnostics();
   }
 
   onDevDigitalModelUpdate() {
+    this.logZeroColdWaterDiagnostics();
     const thermostatService = this.services.thermostat;
 
     if (!thermostatService) {
@@ -131,6 +134,20 @@ export class WaterHeaterAccessory extends BaseAccessory {
     const { minValue = 0, maxValue = 100 } = this.targetTemperatureProps ?? {};
     const targetTemp = Math.min(Math.max(Number.parseFloat(value.toString()), minValue), maxValue).toString();
     return this.sendCommands({ targetTemp });
+  }
+
+  /**
+   * 输出热水器设备数据点，便于确认零冷水单次循环的真实运行/完成状态字段。
+   * 仅使用 debug 级别，避免普通日志被大量设备数据刷屏。
+   */
+  private logZeroColdWaterDiagnostics() {
+    const attributes = this.accessory.context.devDigitalModel?.attributes ?? [];
+    const points = attributes.map(({ name, value }) => ({ name, value }));
+    this.platform.log.debug(
+      '[零冷水诊断] ',
+      this.accessory.displayName,
+      JSON.stringify(points),
+    );
   }
 
   getZeroColdWaterStatus() {
