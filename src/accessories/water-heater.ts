@@ -148,7 +148,7 @@ export class WaterHeaterAccessory extends BaseAccessory {
 
   private get oneShotDurationMs() {
     const configured = this.platform.config.customConfig?.hotWater?.zeroColdWaterDurationMinutes;
-    const minutes = Number.isFinite(configured) ? Number(configured) : 15;
+    const minutes = Number.isFinite(configured) ? Number(configured) : 5;
     return Math.min(Math.max(minutes, 1), 120) * 60_000;
   }
 
@@ -167,6 +167,10 @@ export class WaterHeaterAccessory extends BaseAccessory {
       this.platform.api.updatePlatformAccessories([this.accessory]);
       try {
         await this.sendCommands({ zeroColdWaterStatus: '1' });
+        this.platform.log.info(
+          `已启动单次零冷水循环，计划 ${Math.round(this.oneShotDurationMs / 60_000)} 分钟后恢复云智慧（AI）模式：`,
+          this.accessory.displayName,
+        );
         this.scheduleOneShotCompletion();
       } catch (error) {
         delete this.accessory.context.zeroColdWaterOneShot;
@@ -208,6 +212,7 @@ export class WaterHeaterAccessory extends BaseAccessory {
     const state = this.oneShotState;
     if (!state) return;
     state.phase = 'restoring';
+    this.platform.log.info('单次零冷水循环计时结束，开始恢复云智慧（AI）模式：', this.accessory.displayName);
     this.platform.api.updatePlatformAccessories([this.accessory]);
     this.services.switch?.getCharacteristic(this.Characteristic.On).updateValue(false);
     try {
