@@ -28,7 +28,8 @@
     "format": "biome format --write",
     "analysis": "cross-env NODE_ENV=production ANALYSIS=true rslib build",
     "prerelease": "npm run build",
-    "release": "changeset publish"
+    "release": "changeset publish",
+    "prepublishOnly": "npm run build"
   },
   "repository": {
     "type": "git",
