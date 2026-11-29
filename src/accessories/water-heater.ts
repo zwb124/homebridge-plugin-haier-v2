@@ -66,6 +66,8 @@ export class WaterHeaterAccessory extends BaseAccessory {
         );
     }
 
+    // 如果 Homebridge 在单次循环期间重启，按持久化的开始时间恢复计时。
+    if (this.oneShotState) this.scheduleOneShotCompletion();
   }
 
   onDevDigitalModelUpdate() {
@@ -160,6 +162,7 @@ export class WaterHeaterAccessory extends BaseAccessory {
       this.accessory.context.zeroColdWaterOneShot = {
         startedAt: Date.now(),
         durationMs: this.oneShotDurationMs,
+        phase: 'running',
       };
       try {
         await this.sendCommands({ zeroColdWaterStatus: '1' });
@@ -177,8 +180,7 @@ export class WaterHeaterAccessory extends BaseAccessory {
       this.oneShotTimer = undefined;
     }
     if (this.oneShotState) {
-      delete this.accessory.context.zeroColdWaterOneShot;
-      await this.sendCommands({ zeroColdWaterStatus: '4' });
+      await this.completeOneShot();
     }
   }
 
@@ -186,7 +188,7 @@ export class WaterHeaterAccessory extends BaseAccessory {
     if (this.oneShotTimer) clearTimeout(this.oneShotTimer);
     const state = this.oneShotState;
     if (!state) return;
-    const remaining = state.startedAt + state.durationMs - Date.now();
+    const remaining = state.phase === 'restoring' ? 0 : state.startedAt + state.durationMs - Date.now();
     if (remaining <= 0) {
       void this.completeOneShot();
       return;
@@ -201,19 +203,16 @@ export class WaterHeaterAccessory extends BaseAccessory {
       clearTimeout(this.oneShotTimer);
       this.oneShotTimer = undefined;
     }
-    if (!this.oneShotState) return;
-    delete this.accessory.context.zeroColdWaterOneShot;
+    const state = this.oneShotState;
+    if (!state) return;
+    state.phase = 'restoring';
     this.services.switch?.getCharacteristic(this.Characteristic.On).updateValue(false);
     try {
       // 单次循环结束后恢复云智慧（AI）循环模式。
       await this.sendCommands({ zeroColdWaterStatus: '4' });
       this.platform.log.info('热水器单次零冷水循环计时结束，已恢复云智慧（AI）循环模式：', this.accessory.displayName);
     } catch (error) {
-      // 避免因网络瞬断而丢失恢复动作；保留待恢复标记供重启后重试。
-      this.accessory.context.zeroColdWaterOneShot = {
-        startedAt: Date.now(),
-        durationMs: 0,
-      };
+      // 避免因网络瞬断而丢失恢复动作；保留恢复阶段，后续事件/重启时重试。
       this.platform.log.error('恢复热水器云智慧（AI）零冷水模式失败：', this.accessory.displayName, error);
     }
   }
