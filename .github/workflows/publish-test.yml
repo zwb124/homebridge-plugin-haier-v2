@@ -1,17 +1,17 @@
-name: Stage Test Build on npm
+name: Publish Stable Release to npm
 
 on:
   push:
     branches:
       - "feature/zero-cold-water-one-shot"
-    tags:
-      - "test-v*"
+    paths:
+      - ".github/workflows/publish-test.yml"
 
 permissions:
   contents: read
 
 jobs:
-  stage:
+  publish:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,15 +19,13 @@ jobs:
         with:
           node-version: 22.14.0
           registry-url: https://registry.npmjs.org
-      - name: Install npm CLI with staged publishing support
-        run: npm install --global npm@11.21.3
-      - name: Verify toolchain
+      - name: Verify stable version
         run: |
-          node --version
-          npm --version
+          node -e "const v=require('./package.json').version; if (v.includes('-')) { console.error('Refusing to publish prerelease: '+v); process.exit(1); } console.log('Publishing stable version '+v);"
+      - run: npm install --global npm@11.21.3
       - run: npm ci
       - run: npm run build
-      - name: Stage beta package for review
-        run: npm stage publish --tag beta
+      - name: Publish stable package
+        run: npm publish --access public
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
