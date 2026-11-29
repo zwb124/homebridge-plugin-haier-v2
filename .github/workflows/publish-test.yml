@@ -1,5 +1,4 @@
-# Triggered by a fresh branch push so GitHub Actions reads the updated NPM_TOKEN.
-name: Publish Test Build to npm
+name: Stage Test Build on npm
 
 on:
   push:
@@ -12,16 +11,23 @@ permissions:
   contents: read
 
 jobs:
-  publish:
+  stage:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 22.14.0
           registry-url: https://registry.npmjs.org
+      - name: Install npm CLI with staged publishing support
+        run: npm install --global npm@11.21.3
+      - name: Verify toolchain
+        run: |
+          node --version
+          npm --version
       - run: npm ci
       - run: npm run build
-      - run: npm publish --tag beta
+      - name: Stage beta package for review
+        run: npm stage publish --tag beta
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
