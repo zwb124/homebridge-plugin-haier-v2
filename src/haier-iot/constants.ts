@@ -1,5 +1,5 @@
 import type { AxiosResponse } from 'axios';
-import cachedir from 'cachedir';
+import path from 'node:path';
 import { inspectToString } from './utils';
 
 export const APP_ID = 'MB-UZHSH-0001';
@@ -17,7 +17,7 @@ export const API_URL = {
 export const RECONNECT_BASE_DELAY_MS = 2000;
 export const RECONNECT_MAX_DELAY_MS = 60000;
 
-export const DEFAULT_CACHE_DIR = cachedir('haier-iot');
+export const DEFAULT_CACHE_DIR = path.resolve(process.cwd(), '.haier-iot');
 
 export class HttpError extends Error {
   name = 'HttpError';
