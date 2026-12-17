@@ -1,5 +1,5 @@
 import { PLATFORM_NAME, PLUGIN_NAME, generateCacheDir } from '@shared';
-import { type DeviceInfo, HaierIoT } from 'haier-iot';
+import { type DeviceInfo, HaierIoT } from './haier-iot';
 import type { API, Characteristic, DynamicPlatformPlugin, Logger, Service } from 'homebridge';
 import { AirConditionerAccessory, FridgeAccessory, WaterHeaterAccessory } from './accessories';
 import type { HaierPlatformAccessory, HaierPlatformAccessoryContext, HaierPlatformConfig } from './types';
@@ -34,12 +34,15 @@ export class HaierHomebridgePlatform implements DynamicPlatformPlugin {
         storageDir: generateCacheDir(this.api.user.storagePath()),
         logger: log,
       });
-      await this.haierIoT.connect();
+      await this.haierIoT.connect().catch((error) => {
+        this.log.warn('海尔云连接暂时不可用，插件将自动重试：', error);
+      });
       this.discoverDevices();
     });
 
     this.api.on('shutdown', () => {
-      this.log.info('Homebridge 即将关闭，断开连接');
+      this.log.info('Homebridge 即将关闭，停止海尔云重连并断开连接');
+      void this.haierIoT?.disconnect();
     });
   }
 
