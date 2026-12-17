@@ -1,5 +1,5 @@
 import { PLATFORM_NAME, PLUGIN_NAME, generateCacheDir } from '@shared';
-import { type DeviceInfo, HaierIoT } from 'haier-iot';
+import { type DeviceInfo, HaierIoT } from './haier-iot';
 import type { API, Characteristic, DynamicPlatformPlugin, Logger, Service } from 'homebridge';
 import { AirConditionerAccessory, FridgeAccessory, WaterHeaterAccessory } from './accessories';
 import type { HaierPlatformAccessory, HaierPlatformAccessoryContext, HaierPlatformConfig } from './types';
@@ -12,6 +12,10 @@ export class HaierHomebridgePlatform implements DynamicPlatformPlugin {
   public readonly accessories: HaierPlatformAccessory[] = [];
 
   public haierIoT!: HaierIoT;
+
+  private discoveryInterval?: NodeJS.Timeout;
+
+  private discoveryPromise?: Promise<void>;
 
   constructor(
     public readonly log: Logger,
@@ -34,12 +38,17 @@ export class HaierHomebridgePlatform implements DynamicPlatformPlugin {
         storageDir: generateCacheDir(this.api.user.storagePath()),
         logger: log,
       });
-      await this.haierIoT.connect();
+      await this.haierIoT.connect().catch((error) => {
+        this.log.warn('海尔云连接暂时不可用，插件将自动重试：', error);
+      });
       this.discoverDevices();
+      this.discoveryInterval = setInterval(() => this.discoverDevices(), 5 * 60 * 1000);
     });
 
     this.api.on('shutdown', () => {
-      this.log.info('Homebridge 即将关闭，断开连接');
+      this.log.info('Homebridge 即将关闭，停止海尔云重连并断开连接');
+      if (this.discoveryInterval) clearInterval(this.discoveryInterval);
+      void this.haierIoT?.disconnect();
     });
   }
 
@@ -54,21 +63,29 @@ export class HaierHomebridgePlatform implements DynamicPlatformPlugin {
   }
 
   discoverDevices() {
+    if (this.discoveryPromise) return;
     const { familyId } = this.config;
     if (!familyId) {
       this.log.error('请在 config.json 中配置 familyId');
       return;
     }
 
-    this.haierIoT.getDevicesByFamilyId(familyId).then(async (devices) => {
-      const resp = await Promise.allSettled(devices.map((device) => this.handleDevice(device)));
-      const deviceIds = resp
-        .filter((item) => item.status === 'fulfilled')
-        .map((item) => item.value)
-        .filter((item) => typeof item === 'string');
-      if (deviceIds.length) {
-        this.haierIoT.subscribeDevices(deviceIds);
+    this.discoveryPromise = (async () => {
+      try {
+        const devices = await this.haierIoT.getDevicesByFamilyId(familyId);
+        const resp = await Promise.allSettled(devices.map((device) => this.handleDevice(device)));
+        const deviceIds = resp
+          .filter((item) => item.status === 'fulfilled')
+          .map((item) => item.value)
+          .filter((item): item is string => typeof item === 'string');
+        if (deviceIds.length) {
+          await this.haierIoT.subscribeDevices(deviceIds);
+        }
+      } catch (error) {
+        this.log.warn('海尔设备发现失败，将在下一轮自动重试：', error);
       }
+    })().finally(() => {
+      this.discoveryPromise = undefined;
     });
   }
 
@@ -116,6 +133,7 @@ export class HaierHomebridgePlatform implements DynamicPlatformPlugin {
       };
       new AccessoryClass(this, accessory);
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      this.accessories.push(accessory);
     }
     return deviceId;
   }

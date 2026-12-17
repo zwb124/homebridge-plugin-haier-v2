@@ -1,0 +1,260 @@
+import { createHash, randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { URL } from 'node:url';
+import type { AxiosInstance } from 'axios';
+import axios from 'axios';
+import { API_URL, APP_ID, APP_KEY, DEFAULT_CACHE_DIR, HttpError } from './constants';
+import {
+  GetDevDigitalModelResponseSchema,
+  GetFamilyDevicesResponseSchema,
+  GetFamilyListResponseSchema,
+  LoginRequestSchema,
+  LoginResponseSchema,
+  TokenInfoSchema,
+} from './schema';
+import type { CommandParams, GetDevDigitalModelResponse, Options, TokenInfo } from './types';
+import { generateCommandArgs, generateSequenceId, inspectToString, safeJsonParse } from './utils';
+export class HaierHttp {
+  #axios!: AxiosInstance;
+
+  #tokenInfo?: TokenInfo;
+  #tokenRefreshPromise?: Promise<string>;
+
+  constructor(private readonly options: Options) {
+    this.#axios = axios.create({
+      headers: {
+        appId: APP_ID,
+        appKey: APP_KEY,
+        clientId: this.clientId,
+        language: 'zh-CN',
+        timezone: '+8',
+      },
+      timeout: 10000,
+    });
+    this.#axios.interceptors.request.use(async (config) => {
+      try {
+        if (config.url !== API_URL.LOGIN) {
+          const accessToken = await this.getAccessToken();
+          if (!accessToken) {
+            throw new Error('获取 Token 失败');
+          }
+          config.headers.accessToken = accessToken;
+        }
+        const timestamp = Date.now();
+        config.headers.timestamp = timestamp;
+        config.headers.sequenceId = generateSequenceId(timestamp);
+
+        const url = new URL(axios.getUri(config));
+        const body = config.data ? JSON.stringify(config.data) : '';
+        const signStr = `${url.pathname}${url.search}${body}${APP_ID}${APP_KEY}${timestamp}`;
+        config.headers.sign = createHash('sha256').update(signStr).digest('hex');
+
+        this.logger.debug('[Request]', url.toString(), config.data ? inspectToString(config.data) : '');
+        return config;
+      } catch (error) {
+        this.logger.error('[Request Error]', error);
+        return Promise.reject(error);
+      }
+    });
+    this.#axios.interceptors.response.use(
+      async (res) => {
+        if (res.data?.retCode !== '00000') {
+          this.logger.error('[Response]', res.data.retCode, res.data.retInfo);
+          const error = new HttpError(res);
+          if (this.#isAuthenticationError(error)) {
+            return this.#retryAfterAuthenticationFailure(res.config, error);
+          }
+          throw error;
+        }
+        return res;
+      },
+      async (err) => {
+        this.logger.error('[Response error]', err);
+        if (err.response?.status === 401) {
+          return this.#retryAfterAuthenticationFailure(err.config, err);
+        }
+        return Promise.reject(err);
+      },
+    );
+  }
+
+  #isAuthenticationError(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) return false;
+    const candidate = error as { status?: number; retInfo?: string; response?: { status?: number } };
+    if (candidate.status === 401 || candidate.response?.status === 401) {
+      return true;
+    }
+    // Haier business error codes vary by API; only refresh when the server message
+    // explicitly identifies an invalid/expired token or an authentication failure.
+    return /token|令牌/i.test(candidate.retInfo ?? '') && /expired|invalid|expire|失效|过期|无效|未授权|认证/i.test(candidate.retInfo ?? '');
+  }
+
+  async #retryAfterAuthenticationFailure(config: import('axios').InternalAxiosRequestConfig | undefined, error: unknown) {
+    if (!config) return Promise.reject(error);
+    const retryConfig = config as typeof config & { __haierAuthRetried?: boolean };
+    if (retryConfig.__haierAuthRetried) return Promise.reject(error);
+    retryConfig.__haierAuthRetried = true;
+    this.logger.warn('海尔云认证凭据已失效，重新获取 Token 后重试一次');
+    try {
+      const failedToken = retryConfig.headers?.accessToken;
+      const currentToken = this.tokenInfo?.uhomeAccessToken;
+      // Concurrent requests may all receive 401 for the same old token.
+      // Only invalidate the cache if it still contains that failed token;
+      // never delete a newer token another request has just refreshed.
+      if (!currentToken || currentToken === failedToken) {
+        this.#tokenInfo = undefined;
+        if (fs.existsSync(this.#tokenPath)) fs.unlinkSync(this.#tokenPath);
+      }
+      await this.getAccessToken();
+      return await this.#axios.request(retryConfig);
+    } catch (refreshError) {
+      this.logger.error('海尔云 Token 自动恢复失败', refreshError);
+      return Promise.reject(refreshError);
+    }
+  }
+
+  get logger() {
+    return this.options.logger || console;
+  }
+
+  get storageDir() {
+    const storageDir = this.options.storageDir || DEFAULT_CACHE_DIR;
+    if (!fs.existsSync(storageDir)) {
+      fs.mkdirSync(storageDir, { recursive: true });
+    }
+    return storageDir;
+  }
+
+  get #tokenPath() {
+    const tokenDir = path.resolve(this.storageDir, 'token');
+    if (!fs.existsSync(tokenDir)) {
+      fs.mkdirSync(tokenDir, { recursive: true });
+    }
+    return path.resolve(tokenDir, `${this.options.username}.json`);
+  }
+
+  get clientId() {
+    const cacheClientIdPath = path.resolve(this.storageDir, 'client-id');
+    if (fs.existsSync(cacheClientIdPath)) {
+      return fs.readFileSync(cacheClientIdPath, 'utf-8');
+    }
+    const clientId = randomUUID();
+    fs.writeFileSync(cacheClientIdPath, clientId);
+    this.#tokenInfo = undefined;
+    return clientId;
+  }
+
+  private get tokenInfo() {
+    if (!this.#tokenInfo && fs.existsSync(this.#tokenPath)) {
+      const { data } = TokenInfoSchema.safeParse(safeJsonParse<TokenInfo>(fs.readFileSync(this.#tokenPath, 'utf-8')));
+      this.#tokenInfo = data;
+    }
+    if (this.#tokenInfo?.expiresAt && this.#tokenInfo.expiresAt > Date.now()) {
+      return this.#tokenInfo;
+    }
+    return undefined;
+  }
+  private set tokenInfo(tokenInfo: TokenInfo | undefined) {
+    fs.writeFileSync(this.#tokenPath, JSON.stringify(tokenInfo));
+    this.#tokenInfo = tokenInfo;
+  }
+
+  async login() {
+    const loginRequestParams = LoginRequestSchema.parse(this.options);
+    const resp = await this.#axios.post(API_URL.LOGIN, loginRequestParams);
+    const { success, data, error } = LoginResponseSchema.safeParse(resp.data);
+    if (!success) {
+      this.logger.error('登录失败', error);
+      throw new Error('登录失败');
+    }
+    const { tokenInfo } = data.data;
+    const timestamp = resp.config.headers.timestamp ? Number.parseInt(resp.config.headers.timestamp) : Date.now();
+    tokenInfo.expiresAt = timestamp + tokenInfo.expiresIn * 1000;
+    return tokenInfo;
+  }
+
+  async #refreshToken(): Promise<string> {
+    const tokenInfo = await this.login();
+    if (!tokenInfo) {
+      throw new Error('获取 Token 失败');
+    }
+    this.tokenInfo = tokenInfo;
+    return tokenInfo.uhomeAccessToken;
+  }
+
+  async getAccessToken(): Promise<string> {
+    if (this.#tokenRefreshPromise) {
+      return this.#tokenRefreshPromise;
+    }
+
+    if (this.tokenInfo?.uhomeAccessToken) {
+      return this.tokenInfo.uhomeAccessToken;
+    }
+    try {
+      this.#tokenRefreshPromise = this.#refreshToken();
+      const token = await this.#tokenRefreshPromise;
+      return token;
+    } catch (error) {
+      this.logger.error('获取 Token 失败', error);
+      throw error;
+    } finally {
+      this.#tokenRefreshPromise = undefined;
+    }
+  }
+
+  async getFamilyList() {
+    const resp = await this.#axios.post(API_URL.GET_FAMILY_LIST, {});
+    const { success, data, error } = GetFamilyListResponseSchema.safeParse(resp.data);
+    if (!success) {
+      throw error;
+    }
+    return data?.data ?? [];
+  }
+
+  async getDevicesByFamilyId(familyId: string) {
+    const resp = await this.#axios.get(API_URL.GET_DEVICES_BY_FAMILY_ID, { params: { familyId } });
+    const { success, data, error } = GetFamilyDevicesResponseSchema.safeParse(resp.data);
+    if (!success) {
+      throw error;
+    }
+    return data?.data;
+  }
+
+  async getDevDigitalModel(deviceId: string) {
+    const resp = await this.#axios.post<GetDevDigitalModelResponse>(API_URL.GET_DEV_DIGITAL_MODEL, {
+      deviceInfoList: [{ deviceId }],
+    });
+    const { success, data, error } = GetDevDigitalModelResponseSchema.safeParse(resp.data);
+    if (!success) {
+      throw error;
+    }
+    return data.detailInfo[deviceId];
+  }
+
+  async sendCommands(deviceId: string, commands: CommandParams[]) {
+    const { sn, commandList } = generateCommandArgs(deviceId, commands);
+    await this.#axios.post(API_URL.BATCH_SEND_COMMAND.replace('{deviceId}', deviceId), {
+      sn,
+      cmdMsgList: commandList,
+    });
+  }
+
+  async getWssUrl() {
+    const accessToken = await this.getAccessToken();
+    if (!accessToken) {
+      return '';
+    }
+    const resp = await this.#axios.post<{
+      agAddr: string;
+      id: string;
+      name: string;
+    }>('https://uws.haier.net/gmsWS/wsag/assign', {});
+    const url = new URL(resp.data.agAddr);
+    url.protocol = 'wss:';
+    url.pathname = '/userag';
+    url.searchParams.set('token', accessToken);
+    url.searchParams.set('agClientId', this.clientId);
+    return url.toString();
+  }
+}
