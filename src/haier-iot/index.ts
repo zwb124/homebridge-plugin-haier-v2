@@ -104,8 +104,7 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
         }, 15000);
         const onOpen = () => {
           clearTimeout(timeout);
-          this.#state.reconnectAttempts = 0;
-          this.#logger.info('WebSocket 连接成功');
+          this.#logger.info('WebSocket 已建立，准备恢复设备订阅');
           resolve();
         };
         const onError = (error: Error) => {
@@ -119,8 +118,16 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
         await this.sendMessage('BoundDevs', { devs: this.#state.subscribedDevices });
         this.#logger.info('已恢复设备订阅:', this.#state.subscribedDevices);
       }
+      this.#state.reconnectAttempts = 0;
     })().catch((error) => {
-      this.#logger.error('WebSocket 连接失败:', error);
+      this.#logger.error('WebSocket 连接或恢复订阅失败:', error);
+      // A socket that opened but failed during subscription must not be reused
+      // by the next connect() call as if it were fully recovered.
+      try {
+        this.#ws?.terminate();
+      } catch (terminateError) {
+        this.#logger.error('终止异常 WebSocket 失败:', terminateError);
+      }
       setTimeout(() => this.#scheduleReconnect(), 0);
       throw error;
     }).finally(() => {
