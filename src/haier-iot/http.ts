@@ -95,10 +95,17 @@ export class HaierHttp {
     const retryConfig = config as typeof config & { __haierAuthRetried?: boolean };
     if (retryConfig.__haierAuthRetried) return Promise.reject(error);
     retryConfig.__haierAuthRetried = true;
-    this.logger.warn('海尔云认证凭据已失效，清除旧 Token 并重新登录后重试一次');
-    this.#tokenInfo = undefined;
+    this.logger.warn('海尔云认证凭据已失效，重新获取 Token 后重试一次');
     try {
-      if (fs.existsSync(this.#tokenPath)) fs.unlinkSync(this.#tokenPath);
+      const failedToken = retryConfig.headers?.accessToken;
+      const currentToken = this.tokenInfo?.uhomeAccessToken;
+      // Concurrent requests may all receive 401 for the same old token.
+      // Only invalidate the cache if it still contains that failed token;
+      // never delete a newer token another request has just refreshed.
+      if (!currentToken || currentToken === failedToken) {
+        this.#tokenInfo = undefined;
+        if (fs.existsSync(this.#tokenPath)) fs.unlinkSync(this.#tokenPath);
+      }
       await this.getAccessToken();
       return await this.#axios.request(retryConfig);
     } catch (refreshError) {
