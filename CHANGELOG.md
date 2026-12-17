@@ -1,5 +1,11 @@
 # homebridge-plugin-haier-v2
 
+## 2.6.9
+
+### Patch Changes
+
+- 446c5fd: 修复海尔云连接断开后自动重连、Token 失效恢复及设备订阅恢复问题。
+
 ## 2.6.8
 
 ### Patch Changes
