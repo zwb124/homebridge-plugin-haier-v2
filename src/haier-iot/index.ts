@@ -120,7 +120,7 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
       }
     })().catch((error) => {
       this.#logger.error('WebSocket 连接失败:', error);
-      this.#scheduleReconnect();
+      setTimeout(() => this.#scheduleReconnect(), 0);
       throw error;
     }).finally(() => {
       this.#connectPromise = undefined;
