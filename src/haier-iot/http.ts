@@ -71,7 +71,7 @@ export class HaierHttp {
       },
       async (err) => {
         this.logger.error('[Response error]', err);
-        if (err.response && (err.response.status === 401 || err.response.status === 403)) {
+        if (err.response?.status === 401) {
           return this.#retryAfterAuthenticationFailure(err.config, err);
         }
         return Promise.reject(err);
@@ -82,7 +82,7 @@ export class HaierHttp {
   #isAuthenticationError(error: unknown): boolean {
     if (typeof error !== 'object' || error === null) return false;
     const candidate = error as { status?: number; retInfo?: string; response?: { status?: number } };
-    if (candidate.status === 401 || candidate.status === 403 || candidate.response?.status === 401 || candidate.response?.status === 403) {
+    if (candidate.status === 401 || candidate.response?.status === 401) {
       return true;
     }
     // Haier business error codes vary by API; only refresh when the server message
