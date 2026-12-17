@@ -273,7 +273,8 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
           duration: 0,
         });
       } catch (error) {
-        this.#logger.error('心跳消息发送失败', error);
+        this.#logger.error('心跳消息发送失败，准备重建 WebSocket 连接', error);
+        this.#ws?.terminate();
         await this.#reconnectWebSocket();
       }
     }, 60 * 1000);
