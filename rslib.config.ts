@@ -91,6 +91,7 @@ export default defineConfig({
     externals: {
       '@shared': `${pkg.name}/shared`,
       homebridge: 'homebridge',
+      ws: 'ws',
     },
   },
   source: {
