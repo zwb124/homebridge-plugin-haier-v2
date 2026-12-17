@@ -13,6 +13,8 @@ export class HaierHomebridgePlatform implements DynamicPlatformPlugin {
 
   public haierIoT!: HaierIoT;
 
+  private discoveryInterval?: NodeJS.Timeout;
+
   constructor(
     public readonly log: Logger,
     public readonly config: HaierPlatformConfig,
@@ -38,10 +40,12 @@ export class HaierHomebridgePlatform implements DynamicPlatformPlugin {
         this.log.warn('海尔云连接暂时不可用，插件将自动重试：', error);
       });
       this.discoverDevices();
+      this.discoveryInterval = setInterval(() => this.discoverDevices(), 5 * 60 * 1000);
     });
 
     this.api.on('shutdown', () => {
       this.log.info('Homebridge 即将关闭，停止海尔云重连并断开连接');
+      if (this.discoveryInterval) clearInterval(this.discoveryInterval);
       void this.haierIoT?.disconnect();
     });
   }
@@ -119,6 +123,7 @@ export class HaierHomebridgePlatform implements DynamicPlatformPlugin {
       };
       new AccessoryClass(this, accessory);
       this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      this.accessories.push(accessory);
     }
     return deviceId;
   }
