@@ -58,18 +58,53 @@ export class HaierHttp {
       }
     });
     this.#axios.interceptors.response.use(
-      (res) => {
+      async (res) => {
         if (res.data?.retCode !== '00000') {
           this.logger.error('[Response]', res.data.retCode, res.data.retInfo);
-          throw new HttpError(res);
+          const error = new HttpError(res);
+          if (this.#isAuthenticationError(error)) {
+            return this.#retryAfterAuthenticationFailure(res.config, error);
+          }
+          throw error;
         }
         return res;
       },
-      (err) => {
+      async (err) => {
         this.logger.error('[Response error]', err);
+        if (err.response && (err.response.status === 401 || err.response.status === 403)) {
+          return this.#retryAfterAuthenticationFailure(err.config, err);
+        }
         return Promise.reject(err);
       },
     );
+  }
+
+  #isAuthenticationError(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null) return false;
+    const candidate = error as { status?: number; retInfo?: string; response?: { status?: number } };
+    if (candidate.status === 401 || candidate.status === 403 || candidate.response?.status === 401 || candidate.response?.status === 403) {
+      return true;
+    }
+    // Haier business error codes vary by API; only refresh when the server message
+    // explicitly identifies an invalid/expired token or an authentication failure.
+    return /token|令牌/i.test(candidate.retInfo ?? '') && /expired|invalid|expire|失效|过期|无效|未授权|认证/i.test(candidate.retInfo ?? '');
+  }
+
+  async #retryAfterAuthenticationFailure(config: import('axios').InternalAxiosRequestConfig | undefined, error: unknown) {
+    if (!config) return Promise.reject(error);
+    const retryConfig = config as typeof config & { __haierAuthRetried?: boolean };
+    if (retryConfig.__haierAuthRetried) return Promise.reject(error);
+    retryConfig.__haierAuthRetried = true;
+    this.logger.warn('海尔云认证凭据已失效，清除旧 Token 并重新登录后重试一次');
+    this.#tokenInfo = undefined;
+    try {
+      if (fs.existsSync(this.#tokenPath)) fs.unlinkSync(this.#tokenPath);
+      await this.getAccessToken();
+      return await this.#axios.request(retryConfig);
+    } catch (refreshError) {
+      this.logger.error('海尔云 Token 自动恢复失败', refreshError);
+      return Promise.reject(refreshError);
+    }
   }
 
   get logger() {
