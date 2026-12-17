@@ -1,5 +1,11 @@
 # homebridge-plugin-haier-v2
 
+## 2.6.10
+
+### Patch Changes
+
+- be416c8: Fix WebSocket module interoperability in the bundled ESM and CommonJS plugin builds.
+
 ## 2.6.9
 
 ### Patch Changes
