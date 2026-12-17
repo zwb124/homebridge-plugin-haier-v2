@@ -91,6 +91,7 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
 
     this.#connectPromise = (async () => {
       const url = await this.#httpAPI.getWssUrl();
+      if (this.#shutdown) return;
       if (!url) throw new Error('获取 WebSocket 地址失败');
 
       this.#ws = new WebSocket(url);
@@ -248,7 +249,16 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
   }
 
   #scheduleReconnect() {
-    if (this.#shutdown || this.#reconnectTimer || this.#connectPromise) return;
+    if (this.#shutdown || this.#reconnectTimer) return;
+    if (this.#connectPromise) {
+      void this.#connectPromise.then(
+        () => {
+          if (this.#ws?.readyState !== WebSocket.OPEN) this.#scheduleReconnect();
+        },
+        () => this.#scheduleReconnect(),
+      );
+      return;
+    }
     const attempt = ++this.#state.reconnectAttempts;
     const delay = Math.min(RECONNECT_BASE_DELAY_MS * 2 ** Math.min(attempt - 1, 5), RECONNECT_MAX_DELAY_MS);
     this.#logger.warn(`将在 ${Math.round(delay / 1000)} 秒后尝试恢复海尔云连接（第 ${attempt} 次）`);
