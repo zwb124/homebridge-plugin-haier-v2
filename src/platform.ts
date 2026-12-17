@@ -15,6 +15,8 @@ export class HaierHomebridgePlatform implements DynamicPlatformPlugin {
 
   private discoveryInterval?: NodeJS.Timeout;
 
+  private discoveryPromise?: Promise<void>;
+
   constructor(
     public readonly log: Logger,
     public readonly config: HaierPlatformConfig,
@@ -61,21 +63,29 @@ export class HaierHomebridgePlatform implements DynamicPlatformPlugin {
   }
 
   discoverDevices() {
+    if (this.discoveryPromise) return;
     const { familyId } = this.config;
     if (!familyId) {
       this.log.error('请在 config.json 中配置 familyId');
       return;
     }
 
-    this.haierIoT.getDevicesByFamilyId(familyId).then(async (devices) => {
-      const resp = await Promise.allSettled(devices.map((device) => this.handleDevice(device)));
-      const deviceIds = resp
-        .filter((item) => item.status === 'fulfilled')
-        .map((item) => item.value)
-        .filter((item) => typeof item === 'string');
-      if (deviceIds.length) {
-        this.haierIoT.subscribeDevices(deviceIds);
+    this.discoveryPromise = (async () => {
+      try {
+        const devices = await this.haierIoT.getDevicesByFamilyId(familyId);
+        const resp = await Promise.allSettled(devices.map((device) => this.handleDevice(device)));
+        const deviceIds = resp
+          .filter((item) => item.status === 'fulfilled')
+          .map((item) => item.value)
+          .filter((item): item is string => typeof item === 'string');
+        if (deviceIds.length) {
+          await this.haierIoT.subscribeDevices(deviceIds);
+        }
+      } catch (error) {
+        this.log.warn('海尔设备发现失败，将在下一轮自动重试：', error);
       }
+    })().finally(() => {
+      this.discoveryPromise = undefined;
     });
   }
 
