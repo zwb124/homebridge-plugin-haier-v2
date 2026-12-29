@@ -1,5 +1,11 @@
 # homebridge-plugin-haier-v2
 
+## 2.6.13
+
+### Patch Changes
+
+- 6beb1f8: Improve WebSocket handshake diagnostics, token recovery, and reconnect backoff.
+
 ## 2.6.12
 
 ### Patch Changes
