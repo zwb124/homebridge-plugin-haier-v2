@@ -22,6 +22,8 @@ export const DEFAULT_CACHE_DIR = path.resolve(process.cwd(), '.haier-iot');
 export class HttpError extends Error {
   name = 'HttpError';
 
+  retCode = '';
+
   retInfo = '';
 
   constructor(
@@ -34,6 +36,7 @@ export class HttpError extends Error {
     this.message = `${resp.config.url} - [${resp.data.retCode}]: ${inspectToString(resp.data.retInfo)}\n ${
       resp.config.data
     }`;
+    this.retCode = resp.data.retCode;
     this.retInfo = resp.data.retInfo;
   }
 }
