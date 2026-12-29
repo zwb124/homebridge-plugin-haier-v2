@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import type { IncomingMessage } from 'node:http';
 import EventEmitter from 'node:events';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
@@ -90,43 +91,43 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
     if (this.#connectPromise) return this.#connectPromise;
 
     this.#connectPromise = (async () => {
-      const url = await this.#httpAPI.getWssUrl();
-      if (this.#shutdown) return;
-      if (!url) throw new Error('获取 WebSocket 地址失败');
+      let connected = false;
+      for (let handshakeAttempt = 0; handshakeAttempt < 2 && !connected; handshakeAttempt++) {
+        const url = await this.#httpAPI.getWssUrl();
+        if (this.#shutdown) return;
+        if (!url) throw new Error('获取 WebSocket 地址失败');
 
-      this.#ws = new WebSocket(url);
-      await new Promise<void>((resolve, reject) => {
-        const ws = this.#ws;
-        const timeout = setTimeout(() => {
-          ws.removeListener('open', onOpen);
-          ws.removeListener('error', onError);
-          reject(new Error('WebSocket 连接超时'));
-        }, 15000);
-        const onOpen = () => {
-          clearTimeout(timeout);
-          this.#logger.info('WebSocket 已建立，准备恢复设备订阅');
-          resolve();
-        };
-        const onError = (error: Error) => {
-          clearTimeout(timeout);
-          reject(error);
-        };
-        ws.once('open', onOpen);
-        ws.once('error', onError);
-      });
+        this.#ws = new WebSocket(url);
+        try {
+          await this.#openWebSocket(this.#ws);
+          connected = true;
+        } catch (error) {
+          if (handshakeAttempt === 0 &&
+            error instanceof WebSocketHandshakeError &&
+            isAuthenticationHandshakeFailure(error)) {
+            this.#logger.warn(
+              `海尔云 WebSocket 握手返回认证错误（HTTP ${error.statusCode}），尝试刷新 Token 后重连一次`,
+            );
+            await this.#httpAPI.refreshAccessToken();
+            continue;
+          }
+          throw error;
+        }
+      }
+      if (!connected) throw new Error('WebSocket 握手未能建立');
       if (this.#state.subscribedDevices.length) {
         await this.sendMessage('BoundDevs', { devs: this.#state.subscribedDevices });
         this.#logger.info('已恢复设备订阅:', this.#state.subscribedDevices);
       }
       this.#state.reconnectAttempts = 0;
     })().catch((error) => {
-      this.#logger.error('WebSocket 连接或恢复订阅失败:', error);
+      this.#logger.error('WebSocket 连接或恢复订阅失败:', safeErrorDetails(error));
       // A socket that opened but failed during subscription must not be reused
       // by the next connect() call as if it were fully recovered.
       try {
         this.#ws?.terminate();
       } catch (terminateError) {
-        this.#logger.error('终止异常 WebSocket 失败:', terminateError);
+        this.#logger.error('终止异常 WebSocket 失败:', safeErrorDetails(terminateError));
       }
       setTimeout(() => this.#scheduleReconnect(), 0);
       throw error;
@@ -232,10 +233,85 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
   #setupWebSocket(ws: WebSocket) {
     ws.addEventListener('open', this.#heartbeat.bind(this));
     ws.addEventListener('message', this.#handleMessage.bind(this));
-    ws.addEventListener('error', (event) => this.#logger.error('WebSocket error:', event));
-    ws.addEventListener('close', (event) => {
-      this.#logger.error('WebSocket closed:', event);
+    ws.on('error', (error: Error & { code?: string }) => {
+      if (ws.readyState !== WebSocket.CONNECTING) {
+        this.#logger.error('WebSocket 运行时错误:', safeErrorDetails(error));
+      }
+    });
+    ws.on('close', (code: number, reason: Buffer) => {
+      const reasonText = redactSensitiveText(reason.toString('utf8').slice(0, 512));
+      this.#logger.warn('WebSocket 已关闭:', { code, reason: reasonText });
       this.#scheduleReconnect();
+    });
+  }
+
+  #openWebSocket(ws: WebSocket): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = (error?: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        ws.removeListener('open', onOpen);
+        ws.removeListener('error', onError);
+        ws.removeListener('unexpected-response', onUnexpectedResponse);
+        if (error) reject(error);
+        else resolve();
+      };
+      const timeout = setTimeout(() => finish(new Error('WebSocket 连接超时')), 15000);
+      const onOpen = () => {
+        this.#logger.info('WebSocket 已建立，准备恢复设备订阅');
+        finish();
+      };
+      const onError = (error: Error & { code?: string; cause?: unknown }) => {
+        this.#logger.error('WebSocket 握手/连接错误:', safeErrorDetails(error));
+        finish(error);
+      };
+      const onUnexpectedResponse = (_request: unknown, response: IncomingMessage) => {
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        response.on('data', (chunk: Buffer | string) => {
+          if (totalBytes >= 4096) return;
+          const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          const remaining = 4096 - totalBytes;
+          chunks.push(buffer.subarray(0, remaining));
+          totalBytes += Math.min(buffer.length, remaining);
+        });
+        response.once('end', () => {
+          const body = redactSensitiveText(Buffer.concat(chunks).toString('utf8'));
+          const statusCode = response.statusCode ?? 0;
+          const statusMessage = response.statusMessage ?? '';
+          const contentType = response.headers['content-type'];
+          const requestId = response.headers['x-request-id'] ?? response.headers['trace-id'];
+          this.#logger.error('海尔云 WebSocket 握手被服务器拒绝:', {
+            statusCode,
+            statusMessage,
+            ...(typeof contentType === 'string' ? { contentType } : {}),
+            ...(typeof requestId === 'string' ? { requestId } : {}),
+            responseBody: body.slice(0, 4096),
+            bodyTruncated: totalBytes >= 4096,
+          });
+          finish(new WebSocketHandshakeError(
+            `WebSocket 握手被拒绝：HTTP ${statusCode} ${statusMessage}`.trim(),
+            statusCode,
+            body,
+          ));
+          ws.terminate();
+        });
+        response.once('error', (error) => {
+          this.#logger.warn('读取 WebSocket 握手拒绝响应失败:', safeErrorDetails(error));
+          finish(new WebSocketHandshakeError(
+            `WebSocket 握手被拒绝：HTTP ${response.statusCode ?? 0}`,
+            response.statusCode ?? 0,
+            '',
+          ));
+          ws.terminate();
+        });
+        response.resume();
+      };
+      ws.once('open', onOpen);
+      ws.once('error', onError);
+      ws.once('unexpected-response', onUnexpectedResponse);
     });
   }
 
@@ -357,3 +433,36 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
 }
 
 export default HaierIoT;
+
+class WebSocketHandshakeError extends Error {
+  constructor(message: string, readonly statusCode: number, readonly responseBody: string) {
+    super(message);
+    this.name = 'WebSocketHandshakeError';
+  }
+}
+
+function redactSensitiveText(value: string): string {
+  return value
+    .replace(/([?&]token=)[^&\\s]*/gi, '$1[REDACTED]')
+    .replace(/("?(?:accessToken|token)"?\\s*:\\s*")[^"]*(")/gi, '$1[REDACTED]$2');
+}
+
+function safeErrorDetails(error: unknown) {
+  if (!(error instanceof Error)) return { message: redactSensitiveText(String(error)) };
+  const candidate = error as Error & { code?: string; cause?: unknown };
+  return {
+    name: candidate.name,
+    message: redactSensitiveText(candidate.message),
+    ...(candidate.code ? { code: candidate.code } : {}),
+    ...(candidate.cause instanceof Error
+      ? { cause: { name: candidate.cause.name, message: redactSensitiveText(candidate.cause.message) } }
+      : {}),
+  };
+}
+
+function isAuthenticationHandshakeFailure(error: WebSocketHandshakeError): boolean {
+  if (error.statusCode === 401) return true;
+  if (error.statusCode !== 403) return false;
+  return /21018|token|令牌/i.test(error.responseBody) &&
+    /invalid|expired|失效|过期|无效|不存在|未通过.*验证|认证/i.test(error.responseBody);
+}
