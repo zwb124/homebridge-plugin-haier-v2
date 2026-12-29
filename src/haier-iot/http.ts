@@ -81,13 +81,20 @@ export class HaierHttp {
 
   #isAuthenticationError(error: unknown): boolean {
     if (typeof error !== 'object' || error === null) return false;
-    const candidate = error as { status?: number; retInfo?: string; response?: { status?: number } };
-    if (candidate.status === 401 || candidate.response?.status === 401) {
+    const candidate = error as {
+      status?: number;
+      retCode?: string;
+      retInfo?: string;
+      response?: { status?: number };
+    };
+    if (candidate.status === 401 || candidate.response?.status === 401 || candidate.retCode === '21018') {
       return true;
     }
-    // Haier business error codes vary by API; only refresh when the server message
-    // explicitly identifies an invalid/expired token or an authentication failure.
-    return /token|令牌/i.test(candidate.retInfo ?? '') && /expired|invalid|expire|失效|过期|无效|未授权|认证/i.test(candidate.retInfo ?? '');
+    // Haier may invalidate a token before its advertised expiry. In particular,
+    // 21018 means the token is missing or failed server-side token validation.
+    const retInfo = candidate.retInfo ?? '';
+    return /token|令牌/i.test(retInfo) &&
+      /expired|invalid|expire|失效|过期|无效|不存在|未通过.*验证|未授权|认证/i.test(retInfo);
   }
 
   async #retryAfterAuthenticationFailure(config: import('axios').InternalAxiosRequestConfig | undefined, error: unknown) {
