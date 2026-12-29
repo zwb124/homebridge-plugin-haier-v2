@@ -1,5 +1,11 @@
 # homebridge-plugin-haier-v2
 
+## 2.6.14
+
+### Patch Changes
+
+- 1fbc7c8: Generate a fresh 32-character gateway client ID for each WebSocket connection and reuse it consistently for that connection's messages.
+
 ## 2.6.13
 
 ### Patch Changes
