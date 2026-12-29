@@ -443,8 +443,8 @@ class WebSocketHandshakeError extends Error {
 
 function redactSensitiveText(value: string): string {
   return value
-    .replace(/([?&]token=)[^&\\s]*/gi, '$1[REDACTED]')
-    .replace(/("?(?:accessToken|token)"?\\s*:\\s*")[^"]*(")/gi, '$1[REDACTED]$2');
+    .replace(/([?&]token=)[^&\s]*/gi, '$1[REDACTED]')
+    .replace(/("?(?:accessToken|token)"?\s*:\s*")[^"]*(")/gi, '$1[REDACTED]$2');
 }
 
 function safeErrorDetails(error: unknown) {
