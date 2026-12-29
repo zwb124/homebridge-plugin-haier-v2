@@ -190,6 +190,12 @@ export class HaierHttp {
     return tokenInfo.uhomeAccessToken;
   }
 
+  async refreshAccessToken(): Promise<string> {
+    this.#tokenInfo = undefined;
+    if (fs.existsSync(this.#tokenPath)) fs.unlinkSync(this.#tokenPath);
+    return this.getAccessToken();
+  }
+
   async getAccessToken(): Promise<string> {
     if (this.#tokenRefreshPromise) {
       return this.#tokenRefreshPromise;
