@@ -15,7 +15,7 @@ export const API_URL = {
 };
 
 export const RECONNECT_BASE_DELAY_MS = 2000;
-export const RECONNECT_MAX_DELAY_MS = 60000;
+export const RECONNECT_MAX_DELAY_MS = 300000;
 
 export const DEFAULT_CACHE_DIR = path.resolve(process.cwd(), '.haier-iot');
 
