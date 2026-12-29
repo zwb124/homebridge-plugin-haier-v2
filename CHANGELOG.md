@@ -1,5 +1,11 @@
 # homebridge-plugin-haier-v2
 
+## 2.6.12
+
+### Patch Changes
+
+- cbda01d: Treat an unavailable WebSocket command channel as a normal HTTP fallback, and propagate HTTP command failures instead of reporting false success.
+
 ## 2.6.11
 
 ### Patch Changes
