@@ -253,7 +253,7 @@ export class HaierHttp {
     });
   }
 
-  async getWssUrl() {
+  async getWssUrl(agClientId: string) {
     const accessToken = await this.getAccessToken();
     if (!accessToken) {
       return '';
@@ -267,7 +267,7 @@ export class HaierHttp {
     url.protocol = 'wss:';
     url.pathname = '/userag';
     url.searchParams.set('token', accessToken);
-    url.searchParams.set('agClientId', this.clientId);
+    url.searchParams.set('agClientId', agClientId);
     return url.toString();
   }
 }
