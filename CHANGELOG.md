@@ -1,5 +1,11 @@
 # homebridge-plugin-haier-v2
 
+## 2.6.11
+
+### Patch Changes
+
+- 4137796: Refresh the Haier cloud access token when the API returns business error 21018 or explicitly reports that the token does not exist or failed validation.
+
 ## 2.6.10
 
 ### Patch Changes
