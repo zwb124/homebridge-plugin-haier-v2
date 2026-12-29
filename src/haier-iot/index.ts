@@ -27,6 +27,9 @@ interface WebSocketState {
 export class HaierIoT extends EventEmitter<HaierApiEvents> {
   #httpAPI!: HaierHttp;
 
+  // Haier gateway sessions use a fresh 32-character ID for each WebSocket connection.
+  #agClientId = '';
+
   #_ws!: WebSocket;
 
   #digitalModelCache!: DiskMap<DevDigitalModel>;
@@ -93,7 +96,9 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
     this.#connectPromise = (async () => {
       let connected = false;
       for (let handshakeAttempt = 0; handshakeAttempt < 2 && !connected; handshakeAttempt++) {
-        const url = await this.#httpAPI.getWssUrl();
+        // Keep the HTTP API clientId stable, but avoid reusing a stale gateway session ID.
+        this.#agClientId = randomBytes(16).toString('hex');
+        const url = await this.#httpAPI.getWssUrl(this.#agClientId);
         if (this.#shutdown) return;
         if (!url) throw new Error('获取 WebSocket 地址失败');
 
@@ -158,7 +163,7 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
     await new Promise<void>((resolve, reject) => {
       this.#ws.send(
         JSON.stringify({
-          agClientId: this.#httpAPI.clientId,
+          agClientId: this.#agClientId,
           ...data,
         }),
         (err) => {
