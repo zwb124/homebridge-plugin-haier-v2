@@ -151,29 +151,23 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
     }
 
     if (!this.#ws || this.#ws.readyState !== WebSocket.OPEN) {
-      this.#logger.error('WebSocket 连接未建立');
-      return;
+      throw new Error('WebSocket 连接未建立');
     }
 
-    try {
-      await new Promise<void>((resolve, reject) => {
-        this.#ws.send(
-          JSON.stringify({
-            agClientId: this.#httpAPI.clientId,
-            ...data,
-          }),
-          (err) => {
-            if (err) reject(err);
-            else resolve();
-          },
-        );
-      });
+    await new Promise<void>((resolve, reject) => {
+      this.#ws.send(
+        JSON.stringify({
+          agClientId: this.#httpAPI.clientId,
+          ...data,
+        }),
+        (err) => {
+          if (err) reject(err);
+          else resolve();
+        },
+      );
+    });
 
-      this.#logger.info('⬆️', `[${topic}]`, inspectToString(content));
-    } catch (error) {
-      this.#logger.error('发送消息失败:', error);
-      throw error;
-    }
+    this.#logger.info('⬆️', `[${topic}]`, inspectToString(content));
   }
 
   async subscribeDevices(deviceIds: string[]) {
@@ -223,11 +217,15 @@ export class HaierIoT extends EventEmitter<HaierApiEvents> {
       });
       this.#devDigitalModelUpdate(deviceId, digitalModel);
     } catch (error) {
-      this.#logger.error('WebSocket 发送指令失败:', error);
-      this.#logger.info('尝试使用 HTTP API 发送');
-      return this.#httpAPI.sendCommands(deviceId, commands).catch((err) => {
-        this.#logger.error('指令发送失败:', err);
-      });
+      const reason = error instanceof Error ? error.message : String(error);
+      this.#logger.warn('WebSocket 指令通道不可用，改用 HTTP API 发送：', reason);
+      try {
+        await this.#httpAPI.sendCommands(deviceId, commands);
+        this.#logger.info('HTTP API 指令发送成功');
+      } catch (httpError) {
+        this.#logger.error('WebSocket 和 HTTP API 指令发送均失败:', httpError);
+        throw httpError;
+      }
     }
   }
 
