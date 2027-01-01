@@ -1,5 +1,5 @@
 import { isNumber } from '@shared';
-import { type CharacteristicProps, type CharacteristicValue, Perms } from 'homebridge';
+import { type CharacteristicProps, type CharacteristicValue } from 'homebridge';
 import { BaseAccessory } from './base';
 
 export class WaterHeaterAccessory extends BaseAccessory {
@@ -44,26 +44,6 @@ export class WaterHeaterAccessory extends BaseAccessory {
         .getCharacteristic(this.Characteristic.On)
         .onGet(this.getZeroColdWaterStatus.bind(this))
         .onSet(this.setZeroColdWaterStatus.bind(this));
-    }
-
-    if (this.deviceProperties.flowStatus) {
-      this.setServices('flowStatus', this.platform.Service.Valve, '水流状态');
-      this.services.flowStatus
-        .getCharacteristic(this.Characteristic.Active)
-        .setProps({ perms: [Perms.PAIRED_READ] })
-        .onGet(() =>
-          this.getPropertyValue<boolean>('flowStatus')
-            ? this.Characteristic.Active.ACTIVE
-            : this.Characteristic.Active.INACTIVE,
-        );
-
-      this.services.flowStatus
-        .getCharacteristic(this.Characteristic.InUse)
-        .onGet(() =>
-          this.getPropertyValue<boolean>('flowStatus')
-            ? this.Characteristic.InUse.IN_USE
-            : this.Characteristic.InUse.NOT_IN_USE,
-        );
     }
 
     // 如果 Homebridge 在单次循环期间重启，按持久化的开始时间恢复计时。
@@ -229,4 +209,3 @@ export class WaterHeaterAccessory extends BaseAccessory {
     }
   }
 }
-
