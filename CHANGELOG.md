@@ -1,5 +1,11 @@
 # homebridge-plugin-haier-v2
 
+## 2.6.16
+
+### Patch Changes
+
+- 34b6a43: Remove previously cached water flow status services from existing water heater accessories.
+
 ## 2.6.15
 
 ### Patch Changes
