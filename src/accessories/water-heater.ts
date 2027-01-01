@@ -4,6 +4,10 @@ import { BaseAccessory } from './base';
 
 export class WaterHeaterAccessory extends BaseAccessory {
   async init() {
+    // Remove the previously cached read-only water flow status service from existing accessories.
+    const flowStatusService = this.accessory.getService('flowStatus');
+    if (flowStatusService) this.accessory.removeService(flowStatusService);
+
     this.setServices('thermostat', this.platform.Service.Thermostat);
 
     //#region Thermostat
