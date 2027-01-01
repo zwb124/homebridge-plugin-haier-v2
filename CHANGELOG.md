@@ -1,5 +1,11 @@
 # homebridge-plugin-haier-v2
 
+## 2.6.15
+
+### Patch Changes
+
+- 4326a03: Remove the read-only water flow status valve from water heater accessories.
+
 ## 2.6.14
 
 ### Patch Changes
